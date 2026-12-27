@@ -4,6 +4,10 @@
 
 **非官方开源项目** · Apple 芯片 · macOS 14+ · 简体中文 · [MIT](LICENSE) · [English](docs/English.md)
 
+**[下载 2.0.0 应用包 · macOS arm64](https://github.com/supkamudy/gigabyte-monitor-control/raw/refs/heads/downloads/GIGABYTE-Control-Center-2.0.0-macOS-arm64.zip)**　[SHA-256 校验值](https://github.com/supkamudy/gigabyte-monitor-control/raw/refs/heads/downloads/GIGABYTE-Control-Center-2.0.0-macOS-arm64.zip.sha256)　[应用包对应的源代码](https://github.com/supkamudy/gigabyte-monitor-control/tree/b98d618fc69903da0bf3856224780059bdfae384)
+
+解压后打开应用。这个安装包从公开源码本地编译，使用临时签名，未经 Apple 公证。若 macOS 阻止运行，可按下方步骤从源码构建。
+
 <p align="center">
   <img src="docs/standard.png" width="45%" alt="通用模式，按显示器实际返回值显示六项控制">
   <img src="docs/extended.png" width="45%" alt="MO32U24 扩展模式的深色界面">
@@ -35,7 +39,7 @@ bash build.sh
 open "build/GIGABYTE Control Center.app"
 ```
 
-构建产物采用临时签名，未经 Apple 公证。无需安装系统驱动或关闭系统安全保护。应用可移至「应用程序」，卸载时按 ⌘Q 退出后移除应用包。
+无需安装系统驱动或关闭系统安全保护。应用可移至「应用程序」，卸载时按 ⌘Q 退出后移除应用包。
 
 ## 操作
 
