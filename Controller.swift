@@ -9,7 +9,18 @@ enum Page: Int, CaseIterable, Identifiable {
     case quick, remote, image, input, dual, game, desktop, system, more, profiles
     var id: Int { rawValue }
     var title: String {
-        ["主面板", "按键遥控", "图像与色彩", "输入与 KVM", "双画面", "游戏辅助", "桌面显示", "显示器菜单", "更多设置", "我的方案"][rawValue]
+        switch self {
+        case .quick: return L("主面板", "Home")
+        case .remote: return L("按键遥控", "Remote")
+        case .image: return L("图像与色彩", "Picture")
+        case .input: return L("输入与 KVM", "Inputs & KVM")
+        case .dual: return L("双画面", "PIP & PBP")
+        case .game: return L("游戏辅助", "Gaming")
+        case .desktop: return L("桌面显示", "Display Settings")
+        case .system: return L("显示器菜单", "OSD Settings")
+        case .more: return L("更多设置", "More Settings")
+        case .profiles: return L("我的方案", "Profiles")
+        }
     }
     var symbol: String {
         [
@@ -49,7 +60,12 @@ struct Profile: Identifiable, Codable {
     var id = UUID()
     var name: String
     var fields: [Int: Int]
-    static let items = [(0x10, "亮度"), (0x12, "对比度"), (0x87, "锐度"), (0x62, "音量")]
+    static var items: [(Int, String)] {
+        [
+            (0x10, L("亮度", "Brightness")), (0x12, L("对比度", "Contrast")),
+            (0x87, L("锐度", "Sharpness")), (0x62, L("音量", "Volume")),
+        ]
+    }
     var summary: String {
         Self.items.compactMap { (k, label) in fields[k].map { "\(label) \($0)" } }.joined(separator: "    ")
     }
@@ -57,20 +73,28 @@ struct Profile: Identifiable, Codable {
 
 extension DesktopMode {
     var rateText: String {
-        guard hz > 0 else { return "自动刷新" }
+        guard hz > 0 else { return L("自动刷新", "Automatic") }
         return (abs(hz - hz.rounded()) < 0.01 ? String(Int(hz.rounded())) : String(format: "%.2f", hz)) + " Hz"
     }
 }
 
 @MainActor
 final class Panel: ObservableObject {
+    var quickCodes: [Int] {
+        if extended { return [0x10, 0x62, 0x8d, 0xe02d] }
+        return [0x10, 0x12, 0x87, 0x62, 0x8d, 0x60].filter { data[$0] != nil }
+    }
+
+    var denseControls: Bool { quickCodes.count > 4 }
+
     @Published var page = Page.quick
     @Published var data = [Int: Reading]()
     @Published var online = false
     @Published var reading = false
     @Published var busy = false
     @Published var warning = false
-    @Published var message = "正在连接显示器…"
+    @Published var transient: Bool = false
+    @Published var message = L("正在连接显示器…", "Connecting to the display…")
     @Published var confirm: Request?
     @Published var current: DesktopMode?
     @Published private(set) var monitors: [Monitor] = []
@@ -138,7 +162,7 @@ final class Panel: ObservableObject {
 
     func value(_ key: Int) -> Int? { data[key]?.value }
     func source(_ key: Int = 0xe02d) -> String {
-        guard let n = value(key) else { return "未读取" }
+        guard let n = value(key) else { return L("未读取", "Unavailable") }
         if key == 0x60 {
             // Some GBT displays reuse the second DP code for USB-C.
             let labels = [
@@ -147,29 +171,33 @@ final class Panel: ObservableObject {
             ]
             return labels[n] ?? String(format: "0x%02X", n)
         }
-        guard inputNames.indices.contains(n) else { return "未读取" }
+        guard inputNames.indices.contains(n) else { return L("未读取", "Unavailable") }
         return inputNames[n]
     }
     var upstream: String {
         switch value(0xe069) {
         case 0: return "USB-B";
         case 1: return "USB-C";
-        default: return "未读取"
+        default: return L("未读取", "Unavailable")
         }
     }
     var modeLabel: String {
-        guard let v = value(0xe02c) else { return "未读取" }
+        guard let v = value(0xe02c) else { return L("未读取", "Unavailable") }
         return modeName(v)
     }
     func modeName(_ index: Int) -> String {
         if let alias = modeNames[String(index)], !alias.isEmpty { return "\(index) · \(alias)" }
-        return "模式 \(index)"
+        return L("模式 \(index)", "Mode \(index)")
     }
     func labelMode(_ n: Int, _ name: String) {
         modeNames[String(n)] = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(15))
         prefs.set(modeNames, forKey: "modeNames")
     }
-    func show(_ s: String, error: Bool = false) { message = s; warning = error }
+    func show(_ s: String, error: Bool = false, notice: Bool = false) {
+        warning = error
+        transient = notice && !error
+        message = s
+    }
     private var history: [Page] = []
     func go(_ p: Page, reload: Bool = true) {
         guard p == .quick || selected?.supports(p) == true else { return }
@@ -231,7 +259,7 @@ final class Panel: ObservableObject {
         session = UUID()
         retryFeatures.removeAll()
         reading = true
-        if !keepMessage { show("正在读取显示器…") }
+        if !keepMessage { show(L("正在读取显示器…", "Reading display settings…")) }
         refreshTask = Task {
             guard !Task.isCancelled else { return }
             let result = await wire.open(preferred: preferred)
@@ -243,10 +271,23 @@ final class Panel: ObservableObject {
                 online = false
                 lastSync = Date()
                 switch result.error {
-                case 0: show("请选择显示器。")
-                case -2: show("无法区分显示器连接，请重新连接后刷新。", error: true)
-                case -3: show("此 macOS 版本不提供所需的显示器接口。", error: true)
-                default: show("未找到可用的技嘉显示器，请检查连接后刷新。", error: true)
+                case 0: show(L("请选择显示器。", "Select a display."))
+                case -2:
+                    show(
+                        L(
+                            "无法区分显示器连接，请重新连接后刷新。",
+                            "Can’t identify each display. Reconnect them and refresh."), error: true)
+                case -3:
+                    show(
+                        L(
+                            "此 macOS 版本不提供所需的显示器接口。",
+                            "This version of macOS doesn’t support display control."), error: true)
+                default:
+                    show(
+                        L(
+                            "未找到可用的技嘉显示器，请检查连接后刷新。",
+                            "No compatible GIGABYTE display found. Check the connection and refresh."),
+                        error: true)
                 }
                 return
             }
@@ -263,12 +304,21 @@ final class Panel: ObservableObject {
             guard !codes.isEmpty else { return }
             online = !updates.isEmpty
             if !online {
-                show("显示器没有返回可用设置，请检查 DDC/CI 和视频连接。", error: true)
+                show(
+                    L(
+                        "显示器没有返回可用设置，请检查 DDC/CI 和视频连接。",
+                        "No settings available. Check DDC/CI and the video connection."), error: true)
             } else if !keepMessage {
                 if target.extended && updates.count < codes.count {
-                    show("有 \(codes.count-updates.count) 项未能读取，已暂时停用。", error: true)
+                    let missing = codes.count - updates.count
+                    let english =
+                        missing == 1
+                        ? "One setting could not be read and is temporarily disabled."
+                        : "\(missing) settings could not be read and are temporarily disabled."
+                    show(L("有 \(missing) 项未能读取，已暂时停用。", english), error: true)
                 } else {
-                    show("已从显示器读取  \(lastSync.formatted(date:.omitted,time:.standard))")
+                    let time = lastSync.formatted(date: .omitted, time: .standard)
+                    show(L("已从显示器读取  \(time)", "Last updated at \(time)"))
                 }
             }
         }
@@ -293,13 +343,26 @@ final class Panel: ObservableObject {
         case 0xe02d:
             guard inputNames.indices.contains(n) else { return }
             ask(
-                "切换到 \(inputNames[n])？",
-                "当前输入为 \(source())。画面和键鼠可能一起切走，Mac 会暂时失去控制。请先安全推出显示器上的移动硬盘，确认目标设备有信号。可用底部摇杆或 KVM 键切回。", "切换输入",
+                L("切换到 \(inputNames[n])？", "Switch to \(inputNames[n])?"),
+                L(
+                    "当前输入为 \(source())。画面和键鼠可能一起切走，Mac 会暂时失去控制。请先安全推出显示器上的移动硬盘，确认目标设备有信号。可用底部摇杆或 KVM 键切回。",
+                    "Switching from \(source()) may move the display, keyboard and mouse away from this Mac. Eject drives connected to the display and check that the new input has a signal. Use the joystick or KVM button to switch back."
+                ), L("切换输入", "Switch Input"),
                 perform: send)
         case 0xe06a, 0xe06b, 0xe06c:
-            ask("更改 \(name)？", "此操作可能改变键盘、鼠标和 USB 设备的归属。若有移动硬盘接在显示器上，请先安全推出。", "更改", perform: send)
+            ask(
+                L("更改 \(name)？", "Change \(name)?"),
+                L(
+                    "此操作可能改变键盘、鼠标和 USB 设备的归属。若有移动硬盘接在显示器上，请先安全推出。",
+                    "The keyboard, mouse and other USB devices may switch to a different computer. Eject any drives connected to the display first."
+                ), L("更改", "Change"), perform: send)
         case 0xe00e, 0xe00f, 0xe00c, 0xe00a:
-            ask("更改\(name)？", "视频信号可能重新连接，画面会短暂变黑。若未恢复，请用底部摇杆选择原输入源。", "继续", perform: send)
+            ask(
+                L("更改\(name)？", "Change \(name)?"),
+                L(
+                    "视频信号可能重新连接，画面会短暂变黑。若未恢复，请用底部摇杆选择原输入源。",
+                    "The screen may go black briefly while reconnecting. If it stays black, use the joystick to select the original input."
+                ), L("继续", "Continue"), perform: send)
         default: send()
         }
     }
@@ -317,27 +380,45 @@ final class Panel: ObservableObject {
         let src = source(side == 1 ? 0xe06b : 0xe06c)
         let pairing = data.filter { (0xe069...0xe06c).contains($0.key) }
         ask(
-            "切换 KVM 到另一台设备？",
-            "当前为 \(upstream)，另一组为 \(target)（\(src)）。画面和键鼠可能离开 Mac。请先推出显示器上的移动硬盘，切回时可按实体 KVM 键。", "切换 KVM"
+            L("切换 KVM 到另一台设备？", "Switch KVM to another device?"),
+            L(
+                "当前为 \(upstream)，另一组为 \(target)（\(src)）。画面和键鼠可能离开 Mac。请先推出显示器上的移动硬盘，切回时可按实体 KVM 键。",
+                "Switching from \(upstream) to \(target) (\(src)) may move the display, keyboard and mouse away from this Mac. Eject any drives connected to the display first. Press the KVM button to switch back."
+            ), L("切换 KVM", "Switch KVM")
         ) { self.commit(0xe069, 1, "KVM", action: true, expected: pairing) }
     }
     func swap() {
         guard extended else { return }
-        ask("交换主副画面？", "请先安全推出显示器上的移动硬盘。主画面可能离开 Mac，显示器会重新连接。可通过显示器底部摇杆恢复。", "交换") {
-            self.commit(0xe010, 1, "交换画面", action: true)
+        ask(
+            L("交换主副画面？", "Swap the main and secondary inputs?"),
+            L(
+                "请先安全推出显示器上的移动硬盘。主画面可能离开 Mac，显示器会重新连接。可通过显示器底部摇杆恢复。",
+                "Eject any drives connected to the display first. After the display reconnects, the main picture may switch away from this Mac. Use the joystick to switch back."
+            ), L("交换", "Swap")
+        ) {
+            self.commit(0xe010, 1, L("交换画面", "Swap Inputs"), action: true)
         }
     }
     func press(_ k: Int) {
         guard extended, (0xe05f...0xe063).contains(k), online, !busy, !reading else { return }
-        let labels = ["中键", "向上", "向下", "向右", "向左"]
+        let labels = [L("中键", "Center"), L("向上", "Up"), L("向下", "Down"), L("向右", "Right"), L("向左", "Left")]
         let act = { self.commit(k, 1, labels[k - 0xe05f], action: true) }
         let shortcut = k == 0xe05f ? nil : value(0xe032 + k - 0xe060)
         if k == 0xe061 {
             ask(
-                "确认向下拨动？", "若当前显示的是圆形主菜单，向下会关闭显示器，之后可能需要按实体键开机。在设置列表中则是向下移动。若绑定了 KVM，请先安全推出移动硬盘。", "向下",
+                L("确认向下拨动？", "Press Down?"),
+                L(
+                    "若当前显示的是圆形主菜单，向下会关闭显示器，之后可能需要按实体键开机。在设置列表中则是向下移动。若绑定了 KVM，请先安全推出移动硬盘。",
+                    "In the circular main menu, Down turns off the display. You may need the physical button to turn it back on. In a list, Down moves the selection. If Down is assigned to KVM, eject external drives first."
+                ), L("向下", "Down"),
                 perform: act)
         } else if k != 0xe05f && (shortcut == 8 || shortcut == nil) {
-            ask("确认拨动摇杆？", "此方向可能绑定 KVM。若屏幕上没有菜单，操作可能切走画面和键鼠。请先安全推出显示器上的移动硬盘。", "继续", perform: act)
+            ask(
+                L("确认拨动摇杆？", "Move the joystick?"),
+                L(
+                    "此方向可能绑定 KVM。若屏幕上没有菜单，操作可能切走画面和键鼠。请先安全推出显示器上的移动硬盘。",
+                    "This direction may trigger KVM when the on-screen menu is closed. The display, keyboard and mouse could switch devices. Eject any drives connected to the display first."
+                ), L("继续", "Continue"), perform: act)
         } else {
             act()
         }
@@ -351,7 +432,7 @@ final class Panel: ObservableObject {
             code)
         busy = true; reading = false; refreshTask?.cancel()
         let previous = page
-        show("正在发送「\(name)」…")
+        show(L("正在发送「\(name)」…", "Sending \(name)…"))
         Task {
             defer {
                 busy = false
@@ -365,7 +446,11 @@ final class Panel: ObservableObject {
                     guard let state = await wire.read(feature, from: target),
                         state.value == expected[feature]?.value
                     else {
-                        show("KVM 配对已改变或无法读取，已取消切换。请在刷新后重试。", error: true)
+                        show(
+                            L(
+                                "KVM 配对已改变或无法读取，已取消切换。请在刷新后重试。",
+                                "Switch canceled. The KVM pairing changed or couldn’t be read. Refresh and try again."
+                            ), error: true)
                         return
                     }
                 }
@@ -374,7 +459,7 @@ final class Panel: ObservableObject {
             let status = await wire.write(code, value: sendValue, to: target)
             guard status == 0 else {
                 if [-1, -2, -3].contains(status) { online = false; data.removeAll() }
-                show("「\(name)」未发送成功，请刷新后再试。", error: true)
+                show(L("「\(name)」未发送成功，请刷新后再试。", "Couldn’t send \(name). Refresh and try again."), error: true)
                 return
             }
             if key {
@@ -384,27 +469,41 @@ final class Panel: ObservableObject {
                     try? await Task.sleep(for: .milliseconds(270))
                     if !Task.isCancelled { lastKey = nil }
                 }
-                show("已发送\(name)，请看显示器菜单。")
+                show(L("已发送\(name)，请看显示器菜单。", "Sent \(name). Check the on-screen menu."), notice: true)
                 try? await Task.sleep(for: .milliseconds(170))
                 return
             }
             if reroute {
-                show("已发送「\(name)」，正在等待显示器重新连接…")
+                show(
+                    L("已发送「\(name)」，正在等待显示器重新连接…", "Sent \(name). Waiting for the display to reconnect…"),
+                    notice: true)
                 try? await Task.sleep(for: .seconds(3))
             } else {
                 try? await Task.sleep(for: .milliseconds(390))
             }
-            if action { show("已发送「\(name)」，请在显示器上确认结果。"); return }
+            if action {
+                show(
+                    L("已发送「\(name)」，请在显示器上确认结果。", "Sent \(name). Check the result on the display."),
+                    notice: true)
+                return
+            }
             let readback = await wire.read(code, from: target)
             data[code] = readback
             if let val = readback?.value {
                 if n == val {
-                    show("「\(name)」已由显示器确认")
+                    show(L("「\(name)」已由显示器确认", "The display confirmed \(name)."))
                 } else {
-                    show("「\(name)」未按预期更改。已显示实测值，请检查当前图像模式。", error: true)
+                    show(
+                        L(
+                            "「\(name)」未按预期更改。已显示实测值，请检查当前图像模式。",
+                            "\(name) differs from the requested value. The current reading is shown. Check the picture mode."
+                        ), error: true)
                 }
             } else {
-                show("已发送「\(name)」，暂时无法确认。请稍后刷新。", error: true)
+                show(
+                    L(
+                        "已发送「\(name)」，暂时无法确认。请稍后刷新。",
+                        "Sent \(name), but the display hasn’t confirmed it. Refresh in a moment."), error: true)
             }
         }
     }
@@ -416,7 +515,11 @@ final class Panel: ObservableObject {
         profiles.append(Profile(name: s, fields: dict)); storeProfiles()
     }
     func delete(_ p: Profile) {
-        ask("删除「\(p.name)」？", "只移除这份本地方案，显示器设置保持不变。", "删除") {
+        ask(
+            L("删除「\(p.name)」？", "Delete “\(p.name)”?"),
+            L("只移除这份本地方案，显示器设置保持不变。", "This removes the local profile. Display settings will stay the same."),
+            L("删除", "Delete")
+        ) {
             self.profiles.removeAll { $0.id == p.id }; self.storeProfiles()
         }
     }
@@ -431,13 +534,15 @@ final class Panel: ObservableObject {
                 profileItems.contains(where: { $0.0 == key }) && n >= 0 && n <= (data[key]?.maximum ?? -1)
             })
         else {
-            show("当前显示器不支持这份方案的全部设置。", error: true)
+            show(
+                L("当前显示器不支持这份方案的全部设置。", "This display doesn’t support all the settings in this profile."),
+                error: true)
             return
         }
-        ask("应用「\(p.name)」？", p.summary, "应用") {
+        ask(L("应用「\(p.name)」？", "Apply “\(p.name)”?"), p.summary, L("应用", "Apply")) {
             guard self.online, !self.busy else { return }
             self.busy = true; self.refreshTask?.cancel(); self.reading = false
-            self.show("正在应用「\(p.name)」…")
+            self.show(L("正在应用「\(p.name)」…", "Applying “\(p.name)”…"))
             Task {
                 var failed = [String]()
                 for (code, title) in Profile.items where p.fields[code] != nil {
@@ -455,9 +560,12 @@ final class Panel: ObservableObject {
                     if res?.value != desired { failed.append(title) }
                 }
                 if failed.isEmpty {
-                    self.show("已确认应用「\(p.name)」")
+                    self.show(L("已确认应用「\(p.name)」", "Applied “\(p.name)”."), notice: true)
                 } else {
-                    self.show("未能确认" + failed.joined(separator: "、") + "，已重新读取。", error: true)
+                    let settings = failed.joined(separator: L("、", ", "))
+                    self.show(
+                        L("未能确认\(settings)，已重新读取。", "Couldn’t verify \(settings). Refreshing settings."),
+                        error: true)
                 }
                 self.busy = false; self.pendingRefresh = false; self.refresh(keepMessage: true)
             }

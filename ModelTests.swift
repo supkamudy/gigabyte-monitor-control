@@ -16,6 +16,17 @@ enum DesktopModes {
         fatalError("time limit")
     }
     static func main() async {
+        let language = InterfaceLanguage.shared
+        let original = language.value
+        precondition(PanelLanguage.resolve(nil, preferred: ["zh-Hans-CN", "en"]) == .chinese)
+        precondition(PanelLanguage.resolve("en", preferred: ["zh-Hans-CN"]) == .english)
+        precondition(PanelLanguage.resolve("bad", preferred: ["fr"]) == .english)
+        language.select(.english, persist: false)
+        precondition(Page.remote.title == "Remote" && Profile.items.first?.1 == "Brightness")
+        language.select(.chinese, persist: false)
+        precondition(Page.remote.title == "按键遥控" && Profile.items.first?.1 == "亮度")
+        language.select(original, persist: false)
+        print("Language resolution and live control labels passed.")
         let suite = "test.displaypanel." + UUID().uuidString
         let prefs = UserDefaults(suiteName: suite)!
         defer { prefs.removePersistentDomain(forName: suite) }

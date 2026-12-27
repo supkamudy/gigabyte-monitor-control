@@ -26,10 +26,17 @@ enum DesktopModes {
 
         var errorDescription: String? {
             switch self {
-            case .noUniqueTarget: return "屏幕连接已改变，或无法唯一识别这台显示器。请关闭镜像并重新读取。"
-            case .unavailable: return "显示模式已不可用，请刷新后重试。"
-            case .changed: return "当前显示模式已改变，请重新选择。"
-            case .rejected(let error): return "macOS 无法切换显示模式（错误码 \(error.rawValue)）。"
+            case .noUniqueTarget:
+                return L(
+                    "屏幕连接已改变，或无法唯一识别这台显示器。请关闭镜像并重新读取。",
+                    "Couldn’t identify this display. Check the connection, turn off mirroring, then refresh.")
+            case .unavailable: return L("显示模式已不可用，请刷新后重试。", "This mode is unavailable. Refresh and try again.")
+            case .changed:
+                return L("当前显示模式已改变，请重新选择。", "The current display mode changed. Select a mode again.")
+            case .rejected(let error):
+                return L(
+                    "macOS 无法切换显示模式（错误码 \(error.rawValue)）。",
+                    "macOS couldn’t switch display modes (error \(error.rawValue)).")
             }
         }
     }

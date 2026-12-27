@@ -25,6 +25,39 @@ private struct Track: NSViewRepresentable {
             }
         }
     }
+    // Keep NSSlider's tracking, key events and VoiceOver behavior. The bar
+    // uses the same accent and thumb treatment in active and inactive windows.
+    final class SliderCell: NSSliderCell {
+        override func drawBar(inside bounds: NSRect, flipped: Bool) {
+            let x = knobThickness / 2
+            let bar = NSRect(
+                x: bounds.minX + x, y: (bounds.midY - 2.5).rounded(.down),
+                width: max(0, bounds.width - 2 * x), height: 5)
+            let path = NSBezierPath(roundedRect: bar, xRadius: 2.5, yRadius: 2.5)
+            NSColor.labelColor.withAlphaComponent(0.14).setFill()
+            path.fill()
+            let ratio = CGFloat((doubleValue - minValue) / max(1, maxValue - minValue))
+            let fill = NSRect(x: bar.minX, y: bar.minY, width: bar.width * ratio, height: bar.height)
+            NSColor.controlAccentColor.setFill()
+            NSBezierPath(roundedRect: fill, xRadius: 2.5, yRadius: 2.5).fill()
+        }
+        override func drawKnob(_ rect: NSRect) {
+            let thumb = NSRect(x: rect.midX - 8.5, y: rect.midY - 8.5, width: 17, height: 17)
+            let path = NSBezierPath(ovalIn: thumb)
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.20)
+            shadow.shadowOffset = NSSize(width: 0, height: -1)
+            shadow.shadowBlurRadius = 2
+            shadow.set()
+            NSColor.white.setFill()
+            path.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            NSColor.black.withAlphaComponent(0.12).setStroke()
+            path.lineWidth = 0.5
+            path.stroke()
+        }
+    }
     final class TrackedSlider: NSSlider {
         var dragging = false
         weak var coordinator: Coordinator?
@@ -41,6 +74,7 @@ private struct Track: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> TrackedSlider {
         let s = TrackedSlider(frame: .zero)
+        s.cell = SliderCell()
         s.controlSize = .regular
         s.sliderType = .linear
         s.trackFillColor = .controlAccentColor
@@ -100,8 +134,12 @@ struct GaugeRow: View {
                         Symbol(icon)
                     }
                 }
-                Text(title).lineLimit(1)
-            }.frame(width: quick ? (panel.extended ? 70 : 82) : icon == nil ? 80 : 99, alignment: .leading)
+                Text(title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            }.frame(
+                width: quick
+                    ? (InterfaceLanguage.shared.value == .english ? 115 : 84)
+                    : (InterfaceLanguage.shared.value == .english ? 125 : (icon == nil ? 80 : 99)),
+                alignment: .leading)
             Track(
                 value: n, limit: top, name: title, changed: { draft = $0 },
                 ended: {
@@ -113,12 +151,13 @@ struct GaugeRow: View {
                 }
             ).frame(minWidth: 72, maxWidth: .infinity, minHeight: 26, maxHeight: 26)
             Text(r == nil ? "—" : String(n) + (quick && top == 100 ? "%" : ""))
+                .monospacedDigit()
                 .font(face(quick ? 14 : 13, 500))
                 .foregroundStyle(draft == nil ? Color.secondary : Color.accentColor)
-                .frame(width: quick ? 42 : 30, alignment: .trailing).lineLimit(1)
+                .frame(width: quick ? 46 : 34, alignment: .trailing).lineLimit(1)
                 .accessibilityHidden(true)
         }.help("\(title)  0 – \(top)")
-            .frame(minHeight: quick ? 51 : 40)
+            .frame(minHeight: quick && !panel.denseControls ? 44 : 40)
             .opacity(valid ? 1 : 0.55).disabled(!valid || panel.busy || panel.reading)
             .onChange(of: panel.busy) { _, busy in if !busy { draft = nil } }
             .onDisappear { draft = nil }
@@ -143,7 +182,7 @@ struct Choice: View {
     var body: some View {
         let v = panel.value(code) ?? -1
         let target = panel.selected
-        let selected = tags.firstIndex(of: v).map { labels[$0] } ?? (v < 0 ? "—" : "当前值 \(v)")
+        let selected = tags.firstIndex(of: v).map { labels[$0] } ?? (v < 0 ? "—" : L("当前值 \(v)", "Value \(v)"))
         let usable = active && v >= 0 && panel.online
         Row(title, icon: icon) {
             Menu {
@@ -156,7 +195,7 @@ struct Choice: View {
                     }
                 }
             } label: {
-                Text(selected).lineLimit(1)
+                Text(selected).lineLimit(1).foregroundStyle(.secondary)
             }
             .menuStyle(.borderlessButton).fixedSize()
             .accessibilityLabel(title).accessibilityValue(selected)

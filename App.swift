@@ -7,6 +7,7 @@ final class DisplayApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private var status: NSStatusItem?
     private var selectionObserver: AnyCancellable?
+    private var languageObserver: AnyCancellable?
     private let model = Panel()
     private var screenChange: Task<Void, Never>?
     private var displayWatch: Task<Void, Never>?
@@ -33,8 +34,7 @@ final class DisplayApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
-            rootView: PanelView().environmentObject(model).environment(
-                \.locale, Locale(identifier: "zh_Hans_CN")))
+            rootView: LocalizedPanel().environmentObject(model))
         window.contentMinSize = NSSize(width: 428, height: 470)
         window.contentMaxSize = NSSize(width: 660, height: 960)
         window.center()
@@ -52,6 +52,11 @@ final class DisplayApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         selectionObserver = model.$selected.removeDuplicates().sink { [weak self] target in
             self?.buildMenu(for: target)
         }
+        languageObserver = InterfaceLanguage.shared.$value.dropFirst().receive(on: RunLoop.main).sink {
+            [weak self] _ in
+            guard let self else { return }
+            buildMenu(for: model.selected)
+        }
         show()
         model.refresh()
         NSWorkspace.shared.notificationCenter.addObserver(
@@ -63,25 +68,28 @@ final class DisplayApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let bar = NSMenu()
         let appMenu = NSMenu(title: "GIGABYTE Control Center")
         appMenu.addItem(
-            withTitle: "关于 GIGABYTE Control Center",
+            withTitle: L("关于 GIGABYTE Control Center", "About GIGABYTE Control Center"),
             action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(
-            withTitle: "隐藏 GIGABYTE Control Center", action: #selector(NSApplication.hide(_:)),
+            withTitle: L("隐藏 GIGABYTE Control Center", "Hide GIGABYTE Control Center"),
+            action: #selector(NSApplication.hide(_:)),
             keyEquivalent: "h")
         appMenu.addItem(
-            withTitle: "退出 GIGABYTE Control Center", action: #selector(NSApplication.terminate(_:)),
+            withTitle: L("退出 GIGABYTE Control Center", "Quit GIGABYTE Control Center"),
+            action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu
-        let edit = NSMenu(title: "编辑")
+        let edit = NSMenu(title: L("编辑", "Edit"))
         for (label, selector, key) in [
-            ("撤销", "undo:", "z"), ("剪切", "cut:", "x"), ("拷贝", "copy:", "c"), ("粘贴", "paste:", "v"),
-            ("全选", "selectAll:", "a"),
+            (L("撤销", "Undo"), "undo:", "z"), (L("剪切", "Cut"), "cut:", "x"), (L("拷贝", "Copy"), "copy:", "c"),
+            (L("粘贴", "Paste"), "paste:", "v"),
+            (L("全选", "Select All"), "selectAll:", "a"),
         ] {
             edit.addItem(withTitle: label, action: Selector(selector), keyEquivalent: key)
         }
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
-        let views = NSMenu(title: "显示器")
+        let views = NSMenu(title: L("显示器", "Display"))
         for page in Page.allCases where page == .quick || target?.supports(page) == true {
             let key = page.id < 8 ? String(page.id + 1) : page == .more ? "," : "9"
             let line = views.addItem(withTitle: page.title, action: #selector(jump(_:)), keyEquivalent: key)
@@ -89,11 +97,18 @@ final class DisplayApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             line.tag = page.id
         }
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = views
-        let wm = NSMenu(title: "窗口")
-        wm.addItem(withTitle: "显示 GIGABYTE Control Center", action: #selector(show), keyEquivalent: "0")
-            .target = self
-        wm.addItem(withTitle: "最小化", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-        wm.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let wm = NSMenu(title: L("窗口", "Window"))
+        wm.addItem(
+            withTitle: L("显示 GIGABYTE Control Center", "Show GIGABYTE Control Center"), action: #selector(show),
+            keyEquivalent: "0"
+        )
+        .target = self
+        wm.addItem(
+            withTitle: L("最小化", "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)),
+            keyEquivalent: "m")
+        wm.addItem(
+            withTitle: L("关闭窗口", "Close Window"), action: #selector(NSWindow.performClose(_:)),
+            keyEquivalent: "w")
         bar.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = wm
         NSApp.mainMenu = bar
         let item = status ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -101,8 +116,11 @@ final class DisplayApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
             systemSymbolName: "display", accessibilityDescription: "GIGABYTE Control Center")
         item.button?.toolTip = target.map { $0.name + " · " + appName } ?? appName
         let menu = NSMenu()
-        menu.addItem(withTitle: "显示 GIGABYTE Control Center", action: #selector(show), keyEquivalent: "")
-            .target = self
+        menu.addItem(
+            withTitle: L("显示 GIGABYTE Control Center", "Show GIGABYTE Control Center"), action: #selector(show),
+            keyEquivalent: ""
+        )
+        .target = self
         let shortcuts: [Page] =
             target == nil ? [] : (target?.extended == true ? [.remote, .more] : [.desktop, .profiles])
         if !shortcuts.isEmpty { menu.addItem(.separator()) }
@@ -114,7 +132,8 @@ final class DisplayApp: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         menu.addItem(.separator())
         menu.addItem(
-            withTitle: "退出 GIGABYTE Control Center", action: #selector(NSApplication.terminate(_:)),
+            withTitle: L("退出 GIGABYTE Control Center", "Quit GIGABYTE Control Center"),
+            action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "")
         item.menu = menu; status = item
     }

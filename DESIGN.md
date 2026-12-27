@@ -18,3 +18,15 @@
 `bash test.sh` 使用离线 C 测试和 Swift 模拟设备。交互测试在未显示的窗口中验证滑块。运行 `bash build.sh` 时会生成独立图标、显示器插图、应用包和临时签名。测试通过后还需在目标硬件上验证真实功能。
 
 保留原 bundle identifier 以便原用户继续使用方案。新机型的方案按产品码和型号分类，同款设备共用方案列表。应用方案仍需手动确认。
+
+## 界面与预览
+
+`Language.swift` 根据应用偏好和系统语言顺序选择英文或简体中文。应用偏好只影响界面，用户自定义的模式名称和方案名称保持原样。菜单、提示语和控件使用同一组选项。切换语言时 SwiftUI 重建界面，AppKit 同时重建菜单。
+
+`bash preview.sh` 在 `build/previews/` 生成英文截图。运行 `bash preview.sh build/previews-zh zh-Hans` 可检查中文界面。`Tools/Previews.swift` 在离屏窗口中渲染实际视图，使用模拟显示器和示例读数。`Tools/Gallery.swift` 为两组视图添加窗口外框和背景。更新文档前，请核对图片，再将 `overview.png` 和 `tools.png` 复制到 `docs/`。
+
+## UI and preview builds
+
+The app stores its own language preference. It keeps user-defined profile and picture mode names intact. The SwiftUI view and AppKit menus update together.
+
+Run `bash preview.sh` to render the English UI in `build/previews/`. Run `bash preview.sh build/previews-zh zh-Hans` for Simplified Chinese. The preview tool uses offscreen app views, simulated monitors and sample readings. It adds the window frames and background separately. Review the rendered images before copying `overview.png` and `tools.png` to `docs/`.

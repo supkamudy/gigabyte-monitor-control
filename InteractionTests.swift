@@ -16,7 +16,8 @@ import SwiftUI
         let w = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 600, height: 82), styleMask: .borderless, backing: .buffered,
             defer: false)
-        let view = NSHostingView(rootView: GaugeRow("亮度", 0x10, "sun.max").styled().environmentObject(model))
+        let view = NSHostingView(
+            rootView: GaugeRow(L("亮度", "Brightness"), 0x10, "sun.max").styled().environmentObject(model))
         w.contentView = view
         try await Task.sleep(for: .milliseconds(260))
         view.layoutSubtreeIfNeeded()

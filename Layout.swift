@@ -9,6 +9,13 @@ private struct WindowHandle: NSViewRepresentable {
     func updateNSView(_ view: DragView, context: Context) {}
 }
 
+struct LocalizedPanel: View {
+    @ObservedObject private var language = InterfaceLanguage.shared
+    var body: some View {
+        PanelView().environment(\.locale, language.value.locale).id(language.value)
+    }
+}
+
 struct Header: View {
     @EnvironmentObject var panel: Panel
     var body: some View {
@@ -23,7 +30,7 @@ struct Header: View {
                     } label: {
                         Image(systemName: "chevron.left").frame(width: 30, height: 30)
                     }.keyboardShortcut("[", modifiers: .command)
-                        .help("返回    ⌘[").accessibilityLabel("返回")
+                        .help(L("返回    ⌘[", "Back    ⌘[")).accessibilityLabel(L("返回", "Back"))
                 }
                 Spacer()
                 Button {
@@ -37,36 +44,56 @@ struct Header: View {
                         }
                     }.frame(width: 26, height: 30)
                 }.disabled(panel.busy || panel.reading).keyboardShortcut("r", modifiers: .command)
-                    .accessibilityLabel("刷新").help("重新读取显示器    ⌘R")
+                    .accessibilityLabel(L("刷新", "Refresh")).help(L("重新读取显示器    ⌘R", "Refresh Display    ⌘R"))
                 Menu {
                     Button {
                         panel.go(.profiles)
                     } label: {
-                        Label("我的方案", systemImage: Page.profiles.symbol)
+                        Label(L("我的方案", "Profiles"), systemImage: Page.profiles.symbol)
                     }
                     .disabled(panel.selected == nil)
                     Toggle(
-                        "窗口置顶",
+                        L("窗口置顶", "Keep on Top"),
                         isOn: Binding(
                             get: { panel.pinned },
                             set: { v in
                                 panel.pinned = v
                                 NSApp.windows.first { $0.title == appName }?.level = v ? .floating : .normal
                             }))
+                    Menu {
+                        ForEach(PanelLanguage.allCases, id: \.self) { choice in
+                            Button {
+                                guard InterfaceLanguage.shared.value != choice else { return }
+                                InterfaceLanguage.shared.select(choice)
+                                if panel.warning || panel.transient { panel.refresh() }
+                            } label: {
+                                if InterfaceLanguage.shared.value == choice {
+                                    Label(choice.label, systemImage: "checkmark")
+                                } else {
+                                    Text(choice.label)
+                                }
+                            }
+                        }
+                    } label: {
+                        Label(L("语言", "Language"), systemImage: "globe")
+                    }.disabled(panel.busy || panel.reading || panel.confirm != nil)
                     Divider()
                     Button {
                         let link = panel.extended ? manual : "https://www.gigabyte.com/Support/Monitor"
                         if let url = URL(string: link) { NSWorkspace.shared.open(url) }
                     } label: {
-                        Label(panel.extended ? "显示器使用手册" : "技嘉显示器官网", systemImage: "book")
+                        Label(
+                            panel.extended ? L("显示器使用手册", "Display Manual") : L("技嘉显示器官网", "GIGABYTE Support"),
+                            systemImage: "book")
                     }
                 } label: {
                     Image(systemName: panel.pinned ? "pin.circle.fill" : "ellipsis.circle")
                 }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .fixedSize().frame(width: 27, height: 30).help("更多操作").accessibilityLabel("更多操作")
+                    .fixedSize().frame(width: 27, height: 30).help(L("更多操作", "More Actions"))
+                    .accessibilityLabel(L("更多操作", "More Actions"))
             }.buttonStyle(.borderless).font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.secondary).padding(.leading, 80).padding(.trailing, 14)
-        }.frame(height: 45)
+        }.frame(height: 46)
     }
 }
 
@@ -81,13 +108,13 @@ struct Navigate: View {
             p.go(page)
         } label: {
             HStack(spacing: 10) {
-                Symbol(page.symbol)
+                Symbol(page.symbol, navigation: true)
                 Text(page.title).font(face(p.page == .quick ? 14 : 13, 500))
                 Spacer()
                 if let detail { Text(detail).lineLimit(1).foregroundStyle(.secondary) }
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.tertiary).accessibilityHidden(true)
-            }.frame(minHeight: p.page == .quick ? 45 : 42)
+                    .foregroundStyle(Ink.chevron).accessibilityHidden(true)
+            }.frame(minHeight: p.page == .quick ? 44 : 42)
                 .padding(.horizontal, 9)
                 .background(Color.primary.opacity(hovering ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 8))
                 .contentShape(Rectangle()).padding(.horizontal, -9)
@@ -110,9 +137,9 @@ struct MorePane: View {
             Block("") {
                 Navigate(.profiles, p.profiles.isEmpty ? nil : String(p.profiles.count))
                 Rule()
-                Row("窗口置顶", icon: "pin") {
+                Row(L("窗口置顶", "Keep on Top"), icon: "pin") {
                     Toggle(
-                        "窗口置顶",
+                        L("窗口置顶", "Keep on Top"),
                         isOn: Binding(
                             get: { p.pinned },
                             set: { v in
@@ -158,19 +185,18 @@ struct PanelView: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     Text(panel.message).font(face(12)).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("重试") { panel.refresh() }.buttonStyle(.link).disabled(panel.reading || panel.busy)
+                    Button(L("重试", "Retry")) { panel.refresh() }.buttonStyle(.link).disabled(
+                        panel.reading || panel.busy)
                 }.padding(.horizontal, 22).padding(.vertical, 11)
             } else if let notice {
                 Text(notice).font(face(12, 500)).foregroundStyle(.secondary)
                     .padding(.horizontal, 20).padding(.bottom, 10).multilineTextAlignment(.center)
             }
         }.frame(minWidth: 428, minHeight: 470)
-            .background(
-                scheme == .dark ? Color(white: 0.116) : Color(.sRGB, red: 0.955, green: 0.956, blue: 0.968)
-            ).styled().ignoresSafeArea()
+            .background(Ink.canvas(scheme)).styled().ignoresSafeArea()
             .task(id: panel.message) {
                 let text = panel.message
-                guard !panel.warning, text.hasPrefix("已发送") || text.hasPrefix("已确认应用") else {
+                guard panel.transient, !panel.warning else {
                     notice = nil
                     return
                 }
@@ -184,7 +210,7 @@ struct PanelView: View {
                         horizontal: false, vertical: true)
                     HStack {
                         Spacer()
-                        Button("取消") { panel.confirm = nil }.keyboardShortcut(.defaultAction)
+                        Button(L("取消", "Cancel")) { panel.confirm = nil }.keyboardShortcut(.defaultAction)
                         Button(item.action) {
                             panel.confirm = nil; item.perform()
                         }

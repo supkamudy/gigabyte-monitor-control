@@ -8,6 +8,12 @@ enum Ink {
     static let accent = Color.accentColor, muted = Color.secondary, warning = Color.orange
     static let bg = Color(nsColor: .windowBackgroundColor)
     static let symbol = Color(nsColor: .secondaryLabelColor)
+    static let chevron = Color.primary.opacity(0.40)
+    static func canvas(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(.sRGB, red: 0.108, green: 0.109, blue: 0.12)
+            : Color(.sRGB, red: 0.952, green: 0.954, blue: 0.966)
+    }
 }
 
 // Optional local fonts. Process-only registration, with system fallbacks.
@@ -97,9 +103,9 @@ private struct PanelSurface: ViewModifier {
     @Environment(\.colorScheme) var scheme
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        content.background(scheme == .dark ? Color.white.opacity(0.058) : Color.white.opacity(0.85), in: shape)
+        content.background(scheme == .dark ? Color.white.opacity(0.066) : Color.white, in: shape)
             .overlay(
-                shape.strokeBorder(Color.primary.opacity(scheme == .dark ? 0.095 : 0.082), lineWidth: 0.7)
+                shape.strokeBorder(Color.primary.opacity(scheme == .dark ? 0.095 : 0.10), lineWidth: 0.65)
                     .allowsHitTesting(false))
     }
 }
@@ -148,9 +154,11 @@ struct Block<Content: View>: View {
 
 struct Symbol: View {
     let name: String
-    init(_ name: String) { self.name = name }
+    let navigation: Bool
+    init(_ name: String, navigation: Bool = false) { self.name = name; self.navigation = navigation }
     var body: some View {
-        Image(systemName: name).font(.system(size: 15, weight: .medium)).foregroundStyle(Ink.symbol)
+        Image(systemName: name).font(.system(size: 15, weight: .medium))
+            .foregroundStyle(navigation ? Ink.accent : Ink.symbol)
             .frame(width: 21, height: 20).accessibilityHidden(true)
     }
 }
@@ -165,7 +173,7 @@ struct Row<Content: View>: View {
     var body: some View {
         HStack(spacing: 10) {
             if let icon { Symbol(icon) }
-            Text(title).lineLimit(1)
+            Text(title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
             content
         }.frame(minHeight: 40)
