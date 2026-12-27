@@ -1,0 +1,39 @@
+name: Publish macOS release
+on:
+  push:
+    branches: [main]
+    paths: [Info.plist]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: github.repository == 'supkamudy/gigabyte-monitor-control' && startsWith(github.event.head_commit.message, 'Release v')
+    runs-on: macos-15
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Verify version, run offline tests and build
+        run: |
+          set -euo pipefail
+          tag="v$(plutil -extract CFBundleShortVersionString raw Info.plist)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git log -1 --format=%s)" = "Release $tag"
+          bash test.sh
+          bash build.sh
+          asset="GIGABYTE-Control-Center-$tag-arm64.zip"
+          ditto -c -k --keepParent --norsrc "build/GIGABYTE Control Center.app" "$asset"
+          shasum -a 256 "$asset" > "$asset.sha256"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+      - name: Release the tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" "$ASSET" "$ASSET.sha256" --target "$GITHUB_SHA" \
+            --title "GIGABYTE Control Center $TAG · macOS" --notes-file docs/RELEASE.md

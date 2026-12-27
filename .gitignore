@@ -1,0 +1,17 @@
+.DS_Store
+._*
+build/
+DerivedData/
+*.app/
+*.dSYM/
+*.o
+*.icns
+*.zip
+*.otf
+*.woff2
+*.ttf
+.env
+.env.*
+/Display.png
+/DrawIcon
+/ddc-tests
